@@ -1,0 +1,76 @@
+name: plugin-check
+
+# Reusable CI for fivetaku Claude Code plugins.
+# Caller (.github/workflows/ci.yml in a plugin repo):
+#
+#   jobs:
+#     plugin:
+#       uses: fivetaku/.github/.github/workflows/plugin-check.yml@main
+#       with:
+#         test-command: python3 -m pytest -q tests   # optional
+#         test-os: ubuntu-latest                     # optional (macos-latest for macOS-only tools)
+
+on:
+  workflow_call:
+    inputs:
+      strict:
+        description: Treat `claude plugin validate` warnings as errors
+        type: boolean
+        default: true
+      test-command:
+        description: Shell command that runs the plugin's own tests (empty = skip)
+        type: string
+        default: ""
+      test-os:
+        description: Runner for the test job
+        type: string
+        default: ubuntu-latest
+      python-packages:
+        description: pip packages installed before the test command
+        type: string
+        default: pytest
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout shared CI scripts
+        uses: actions/checkout@v4
+        with:
+          repository: fivetaku/.github
+          path: .fivetaku-ci
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Official manifest / skills / agents / commands validation
+        run: claude plugin validate ${{ inputs.strict && '--strict' || '' }} .
+
+      - name: Syntax gate (JSON, bash, Python, allowed-tools)
+        run: python3 .fivetaku-ci/ci/lint_plugin.py .
+
+  test:
+    if: inputs.test-command != ''
+    runs-on: ${{ inputs.test-os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        if: inputs.python-packages != ''
+        run: python3 -m pip install ${{ inputs.python-packages }}
+
+      - name: Run plugin tests
+        run: ${{ inputs.test-command }}
